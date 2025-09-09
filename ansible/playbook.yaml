@@ -1,0 +1,106 @@
+- name: Install base packages
+  hosts: master
+  become: true
+  roles:
+    - common
+
+- name: Install k3s agents
+  hosts: workers
+  become: true
+  tasks:
+    - name: Enter agent
+      include_role:
+        name: k3s
+        tasks_from: agent
+
+- name: Check pods
+  hosts: master
+  become: true
+  tasks:
+    - name: Enter master
+      include_role:
+        name: k3s
+        tasks_from: check_pods
+
+- name: Create namespace health-api
+  hosts: master
+  become: true
+  tasks:
+    - name: Enter master
+      include_role:
+        name: k3s
+        tasks_from: master
+
+- name: Install Helm/Helmfile
+  hosts: master
+  become: true
+  roles:
+    - kubernetes-tools
+
+- name: Install Docker
+  hosts: master
+  become: true
+  roles:
+    - docker
+
+- name: Login to GHCR, create secret in kubernetes
+  hosts: master
+  become: true
+  vars_files:
+    - group_vars/vault/vault.yaml
+  roles:
+    - ghcr
+
+- name: Verify all nodes are Ready
+  hosts: master
+  become: true
+  tasks:
+    - name: Enter master
+      include_role:
+        name: k3s
+        tasks_from: check_nodes
+
+- name: Save images pause, postgresql, jaeger on master
+  hosts: master
+  become: true
+  roles:
+    - images_master
+
+- name: Copy images pause, postgres, jaeger to workers
+  hosts: workers
+  become: true
+  roles:
+    - images_copy_to_agents
+
+- name: Install ingress-nginx
+  hosts: master
+  become: true
+  roles:
+    - ingress
+  tags: [ingress]
+
+- name: Copy back and front images to workers
+  hosts: master
+  become: true
+  roles:
+    - distribute_tar_images
+
+- name: Import all images on workers (pause, postgres, jaeger, back, front)
+  hosts: workers
+  become: true
+  roles:
+    - import_images_on_agents
+
+- name: Deploy prod version with helmfile
+  hosts: master
+  become: true
+  roles:
+    - deploy
+
+- name: Patch nginx service to NodePort
+  hosts: master
+  become: true
+  gather_facts: false
+  tags: [nginx_fix]
+  roles:
+    - nginx_fix
